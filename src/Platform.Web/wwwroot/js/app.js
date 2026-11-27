@@ -222,6 +222,37 @@
     document.addEventListener('visibilitychange', function () { if (!document.hidden) pollNotifications(); });
   }
 
+  // ---------- Parallax halaman depan
+  (function () {
+    const hero = $('[data-lp-parallax-hero]');
+    const flow = $('[data-lp-parallax-flow]');
+    if (!hero || !flow) return;
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let frame = 0;
+
+    function update() {
+      frame = 0;
+      if (reducedMotion.matches) return;
+
+      const scroll = Math.max(0, window.scrollY);
+      const flowBounds = flow.getBoundingClientRect();
+      const flowOffset = (window.innerHeight - flowBounds.height) / 2 - flowBounds.top;
+      hero.style.setProperty('--lp-hero-scroll', `${scroll}px`);
+      flow.style.setProperty('--lp-flow-offset', `${flowOffset}px`);
+    }
+
+    function scheduleUpdate() {
+      if (!frame && !reducedMotion.matches) frame = window.requestAnimationFrame(update);
+    }
+
+    window.addEventListener('scroll', scheduleUpdate, { passive: true });
+    window.addEventListener('resize', scheduleUpdate);
+    window.addEventListener('pageshow', scheduleUpdate);
+    reducedMotion.addEventListener('change', scheduleUpdate);
+    scheduleUpdate();
+  })();
+
   // ---------- Galeri foto halaman depan
   (function () {
     const gallery = $('[data-lp-gallery]');
@@ -229,6 +260,7 @@
     const slides = $$('[data-lp-slide]', gallery);
     const dots = $$('[data-lp-dot]', gallery);
     const counter = $('[data-lp-counter]', gallery);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let activeIndex = 0;
     let timer = null;
 
@@ -239,7 +271,7 @@
 
     function scheduleAutoplay() {
       stopAutoplay();
-      if (document.hidden || gallery.contains(document.activeElement)) return;
+      if (reducedMotion.matches || document.hidden || gallery.contains(document.activeElement)) return;
       timer = window.setTimeout(function () {
         showSlide(activeIndex + 1);
         scheduleAutoplay();
@@ -278,6 +310,7 @@
       if (event.key === 'ArrowRight') { event.preventDefault(); showSlide(activeIndex + 1); scheduleAutoplay(); }
     });
     document.addEventListener('visibilitychange', scheduleAutoplay);
+    reducedMotion.addEventListener('change', scheduleAutoplay);
     scheduleAutoplay();
   })();
 
