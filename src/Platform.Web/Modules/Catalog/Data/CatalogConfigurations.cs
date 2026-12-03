@@ -29,7 +29,7 @@ public sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
 {
     public void Configure(EntityTypeBuilder<Product> b)
     {
-        b.ToTable("Products", t => t.HasCheckConstraint("CK_Products_Moq", "\"MoqBase\" >= 1"));
+        b.ToTable("Products", t => t.HasCheckConstraint("CK_Produk_Minimum", "\"JumlahPesananMinimum\" >= 1"));
         b.HasKey(x => x.Id);
         b.Property(x => x.Name).HasMaxLength(120).IsRequired();
         b.Property(x => x.Sku).HasMaxLength(40);

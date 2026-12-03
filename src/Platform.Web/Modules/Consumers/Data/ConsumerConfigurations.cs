@@ -20,7 +20,7 @@ public sealed class ConsumerOrderConfiguration : IEntityTypeConfiguration<Consum
 {
     public void Configure(EntityTypeBuilder<ConsumerOrder> b)
     {
-        b.ToTable("ConsumerOrders", t => t.HasCheckConstraint("CK_ConsumerOrders_Total", "\"TotalAmount\" >= 0"));
+        b.ToTable("ConsumerOrders", t => t.HasCheckConstraint("CK_PesananKonsumen_Total", "\"JumlahTotal\" >= 0"));
         b.HasKey(x => x.Id);
         b.Property(x => x.Version).IsConcurrencyToken();
         b.Property(x => x.Number).HasMaxLength(20).IsRequired();
@@ -53,7 +53,7 @@ public sealed class ConsumerOrderItemConfiguration : IEntityTypeConfiguration<Co
 {
     public void Configure(EntityTypeBuilder<ConsumerOrderItem> b)
     {
-        b.ToTable("ConsumerOrderItems", t => t.HasCheckConstraint("CK_ConsumerOrderItems_Qty", "\"QtyBase\" > 0"));
+        b.ToTable("ConsumerOrderItems", t => t.HasCheckConstraint("CK_RincianPesananKonsumen_Jumlah", "\"JumlahSatuanDasar\" > 0"));
         b.HasKey(x => x.Id);
         b.Property(x => x.ProductName).HasMaxLength(120).IsRequired();
         b.Property(x => x.BaseUnitName).HasMaxLength(20).IsRequired();
@@ -81,7 +81,7 @@ public sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 {
     public void Configure(EntityTypeBuilder<Payment> b)
     {
-        b.ToTable("Payments", t => t.HasCheckConstraint("CK_Payments_Amount", "\"Amount\" > 0"));
+        b.ToTable("Payments", t => t.HasCheckConstraint("CK_Pembayaran_Jumlah", "\"Jumlah\" > 0"));
         b.HasKey(x => x.Id);
         b.Property(x => x.Version).IsConcurrencyToken();
         b.Property(x => x.Reference).HasMaxLength(24).IsRequired();
@@ -96,8 +96,8 @@ public sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         b.HasIndex(x => new { x.ConsumerOrderId, x.IdempotencyKey }).IsUnique();
 
         // JAMINAN DATABASE: paling banyak satu pembayaran SUKSES per pesanan, apa pun yang dilakukan aplikasi.
-        b.HasIndex(x => x.ConsumerOrderId).IsUnique().HasFilter("\"Status\" = 'Success'")
-            .HasDatabaseName("UX_Payments_OneSuccessPerOrder");
+        b.HasIndex(x => x.ConsumerOrderId).IsUnique().HasFilter("\"Status\" = 'Berhasil'")
+            .HasDatabaseName("UX_Pembayaran_SatuBerhasilPerPesanan");
         b.HasIndex(x => x.ConsumerOrderId);
 
         b.HasOne<ConsumerOrder>().WithMany().HasForeignKey(x => x.ConsumerOrderId).OnDelete(DeleteBehavior.Restrict);
@@ -109,7 +109,7 @@ public sealed class ConsumerPromoConfiguration : IEntityTypeConfiguration<Consum
     public void Configure(EntityTypeBuilder<ConsumerPromo> b)
     {
         b.ToTable("ConsumerPromos", t => t.HasCheckConstraint(
-            "CK_ConsumerPromos_Range", "\"DiscountPercent\" BETWEEN 1 AND 90 AND \"WithinDays\" BETWEEN 1 AND 90"));
+            "CK_PromoKonsumen_Rentang", "\"PersenDiskon\" BETWEEN 1 AND 90 AND \"BatasHari\" BETWEEN 1 AND 90"));
         b.HasKey(x => x.Id);
         b.HasIndex(x => new { x.BusinessId, x.ProductId }).IsUnique();
     }

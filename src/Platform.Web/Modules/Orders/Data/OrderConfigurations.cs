@@ -8,7 +8,7 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
 {
     public void Configure(EntityTypeBuilder<Order> b)
     {
-        b.ToTable("Orders", t => t.HasCheckConstraint("CK_Orders_Total", "\"TotalAmount\" >= 0"));
+        b.ToTable("Orders", t => t.HasCheckConstraint("CK_Pesanan_Total", "\"JumlahTotal\" >= 0"));
         b.HasKey(x => x.Id);
         b.Property(x => x.Version).IsConcurrencyToken();
         b.Property(x => x.IdempotencyKey).HasMaxLength(64);

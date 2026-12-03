@@ -21,9 +21,9 @@ namespace Platform.Web.Data;
 public static class DbSeeder
 {
     /// <summary>Versi skema database yang dipahami aplikasi ini. Naikkan bila skema berubah tidak kompatibel.</summary>
-    public const int SchemaVersion = 3;
+    public const int SchemaVersion = 5;
 
-    public const string SchemaTable = "__PlatformSchema";
+    public const string SchemaTable = "__SkemaAplikasi";
 
     public static async Task InitializeAsync(IServiceProvider services, IConfiguration config)
     {
@@ -50,7 +50,7 @@ public static class DbSeeder
         }
 
         var mode = config["Database:Mode"] ?? "EnsureCreated";
-        if (mode.Equals("Migrate", StringComparison.OrdinalIgnoreCase))
+        if (mode.Equals("Migrate", StringComparison.OrdinalIgnoreCase) && db.Database.GetMigrations().Any())
         {
             await db.Database.MigrateAsync();
         }
@@ -60,7 +60,6 @@ public static class DbSeeder
         }
 
         await RemoveUnusedRolesAsync(db, logger);
-        await EnsureAdditiveColumnsAsync(db, logger);
         await StampSchemaAsync(db, logger);
         await SeedAdminFromConfigAsync(sp, config, db, logger);
 
@@ -93,52 +92,15 @@ public static class DbSeeder
         logger.LogInformation("Removed {Count} unsupported role records with no users.", unused.Count);
     }
 
-    /// <summary>
-    /// Menambahkan kolom baru yang opsional (boleh kosong) ke database V3 yang SUDAH ada. EnsureCreated tidak memperbarui skema,
-    /// jadi tanpa langkah ini database lama gagal membaca kolom baru (Products.ImagePath = gambar produk). Aman dijalankan berulang:
-    /// hanya menambah kolom yang belum ada, tidak mengubah atau menghapus data.
-    /// </summary>
-    internal static async Task EnsureAdditiveColumnsAsync(AppDbContext db, ILogger logger)
-    {
-        try
-        {
-            if (db.Database.IsSqlite())
-            {
-                var columns = await db.Database
-                    .SqlQueryRaw<string>("SELECT name AS \"Value\" FROM pragma_table_info('Products')")
-                    .ToListAsync();
-                if (columns.Count > 0 && !columns.Contains("ImagePath", StringComparer.OrdinalIgnoreCase))
-                {
-                    await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Products\" ADD COLUMN \"ImagePath\" TEXT NULL");
-                    logger.LogInformation("Kolom Products.ImagePath (gambar produk) ditambahkan ke database yang sudah ada.");
-                }
-            }
-            else if (IsMySql(db))
-            {
-                var columns = await db.Database
-                    .SqlQueryRaw<string>("SELECT COLUMN_NAME AS `Value` FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'products'")
-                    .ToListAsync();
-                if (columns.Count > 0 && !columns.Contains("ImagePath", StringComparer.OrdinalIgnoreCase))
-                {
-                    await db.Database.ExecuteSqlRawAsync("ALTER TABLE `Products` ADD COLUMN `ImagePath` VARCHAR(260) NULL");
-                    logger.LogInformation("Kolom Products.ImagePath (gambar produk) ditambahkan ke database yang sudah ada.");
-                }
-            }
-            else
-            {
-                await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Products\" ADD COLUMN IF NOT EXISTS \"ImagePath\" character varying(260) NULL");
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Pemeriksaan kolom tambahan database dilewati.");
-        }
-    }
-
-    /// <summary>Menolak database yang tidak bertanda skema V3 (mis. file V2) dengan pesan yang dapat ditindaklanjuti.</summary>
     internal static async Task EnsureCompatibleAsync(AppDbContext db, ILogger logger)
     {
         var version = await ReadSchemaVersionAsync(db);
+        if (version is 3 or 4 || (version == SchemaVersion && IsMySql(db) && await MigrasiSkema.PembersihanTertundaAsync(db)))
+        {
+            await MigrasiSkema.JalankanAsync(db);
+            logger.LogInformation("Migrasi ke skema bahasa Indonesia selesai.");
+            return;
+        }
         if (version == SchemaVersion)
         {
             return;
@@ -155,28 +117,25 @@ public static class DbSeeder
 
     public static async Task<int?> ReadSchemaVersionAsync(AppDbContext db)
     {
-        try
+        foreach (var (table, column, value, marker) in new[]
         {
-            var schema = QuoteIdentifier(db, SchemaTable);
-            var key = QuoteIdentifier(db, "Key");
-            var value = QuoteIdentifier(db, "Value");
-            var sql = string.Concat("SELECT ", value, " AS ", value, " FROM ", schema, " WHERE ", key, " = @p0");
-            var rows = await db.Database
-                .SqlQueryRaw<string>(sql, "SchemaVersion")
-                .ToListAsync();
-            return rows.Count == 1 && int.TryParse(rows[0], out var v) ? v : null;
-        }
-        catch (Exception)
+            (SchemaTable, "Kunci", "Nilai", "VersiSkema"),
+            ("__PlatformSchema", "Key", "Value", "SchemaVersion")
+        })
         {
-            return null; // tabel penanda belum ada
+            if (!await MigrasiSkema.AdaTabelAsync(db, table)) continue;
+            var sql = $"SELECT {QuoteIdentifier(db, value)} AS {QuoteIdentifier(db, "Value")} FROM {QuoteIdentifier(db, table)} WHERE {QuoteIdentifier(db, column)} = @p0";
+            var rows = await db.Database.SqlQueryRaw<string>(sql, marker).ToListAsync();
+            if (rows.Count == 1 && int.TryParse(rows[0], out var version)) return version;
         }
+        return null;
     }
 
     private static async Task StampSchemaAsync(AppDbContext db, ILogger logger)
     {
         var schema = QuoteIdentifier(db, SchemaTable);
-        var key = QuoteIdentifier(db, "Key");
-        var value = QuoteIdentifier(db, "Value");
+        var key = QuoteIdentifier(db, "Kunci");
+        var value = QuoteIdentifier(db, "Nilai");
         var createTableSql = string.Concat(
             "CREATE TABLE IF NOT EXISTS ", schema, " (", key, " VARCHAR(40) NOT NULL PRIMARY KEY, ", value, " VARCHAR(200) NOT NULL)");
         await db.Database.ExecuteSqlRawAsync(createTableSql);
@@ -184,8 +143,8 @@ public static class DbSeeder
         var insertMarkerSql = string.Concat(
             "INSERT INTO ", schema, " (", key, ", ", value, ") SELECT @p0, @p1 ",
             "WHERE NOT EXISTS (SELECT 1 FROM ", schema, " WHERE ", key, " = @p0)");
-        await db.Database.ExecuteSqlRawAsync(insertMarkerSql, "SchemaVersion", SchemaVersion.ToString(CultureInfo.InvariantCulture));
-        await db.Database.ExecuteSqlRawAsync(insertMarkerSql, "CreatedAtUtc", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+        await db.Database.ExecuteSqlRawAsync(insertMarkerSql, "VersiSkema", SchemaVersion.ToString(CultureInfo.InvariantCulture));
+        await db.Database.ExecuteSqlRawAsync(insertMarkerSql, "DibuatPadaUtc", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
 
         // Pastikan penanda sesuai (mis. database baru saja dibuat).
         var version = await ReadSchemaVersionAsync(db);

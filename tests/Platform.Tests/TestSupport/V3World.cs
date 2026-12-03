@@ -146,10 +146,10 @@ public sealed class V3World : IDisposable
 
     public async Task SetDeliveryAsync(
         Actor seller, bool delivery = true, bool pickup = true, decimal fee = 10_000m, decimal minOrder = 0m,
-        bool? direct = null, decimal feePerKm = 0m, decimal freeKm = 0m, decimal? maxKm = null)
+        decimal feePerKm = 0m, decimal freeKm = 0m, decimal? maxKm = null)
     {
         var result = await Open(seller).Delivery.SaveMineAsync(new SaveDeliveryRequest(
-            delivery, pickup, fee, minOrder, null, null, feePerKm, freeKm, maxKm, direct));
+            delivery, pickup, fee, minOrder, null, null, feePerKm, freeKm, maxKm));
         if (!result.Succeeded)
         {
             throw new InvalidOperationException("Pengiriman gagal: " + result.Error);

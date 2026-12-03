@@ -99,6 +99,8 @@ public class AppDbContext : DbContext
             ConfigureMySqlConstraints(modelBuilder);
         }
 
+        SkemaIndonesia.Terapkan(modelBuilder);
+
         foreach (var entityType in modelBuilder.Model.GetEntityTypes())
         {
             if (typeof(IBusinessOwned).IsAssignableFrom(entityType.ClrType))
@@ -152,11 +154,11 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<Payment>()
             .Property<int?>("SuccessfulConsumerOrderId")
-            .HasComputedColumnSql("CASE WHEN `Status` = 'Success' THEN `ConsumerOrderId` ELSE NULL END", stored: true);
+            .HasComputedColumnSql("CASE WHEN `Status` = 'Berhasil' THEN `IdPesananKonsumen` ELSE NULL END", stored: true);
         modelBuilder.Entity<Payment>()
             .HasIndex("SuccessfulConsumerOrderId")
             .IsUnique()
-            .HasDatabaseName("UX_Payments_OneSuccessPerOrder");
+            .HasDatabaseName("UX_Pembayaran_SatuBerhasilPerPesanan");
     }
 
     // Concurrency token: setiap UPDATE menaikkan Version sehingga pembaruan serentak atas baris yang sama terdeteksi.

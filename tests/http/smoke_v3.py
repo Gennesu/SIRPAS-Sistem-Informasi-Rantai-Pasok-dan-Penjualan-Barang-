@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import http_client as H
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:5088"
-DB = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(__file__), "..", "..", "src", "Platform.Web", "App_Data", "platform-demo-v3.db")
+DB = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(__file__), "..", "..", "src", "Platform.Web", "platform-demo-v3.db")
 H.BASE = BASE
 R = []
 
@@ -57,12 +57,12 @@ buyer = new("pembeli@demo.test")
 sid = shop_id(buyer, "Warung Maju")
 _, detail, _, _, _ = buyer.get(f"/Shop/Detail/{sid}")
 pid = product_field(detail, "Kopi Sachet")
-before = q("SELECT COUNT(*) n FROM ConsumerOrders")[0]["n"]
+before = q("SELECT COUNT(*) n FROM PesananKonsumen")[0]["n"]
 r1 = review_and_place(buyer, sid, pid, 2)
 code1, body1, url1, ms1, _h, key = r1
 r2 = review_and_place(buyer, sid, pid, 2, key=key)
 url2 = r2[2]
-after = q("SELECT COUNT(*) n FROM ConsumerOrders")[0]["n"]
+after = q("SELECT COUNT(*) n FROM PesananKonsumen")[0]["n"]
 H.ok(re.search(r"/ConsumerOrders/Details/(\d+)", url1) is not None, f"Place berhasil dan dialihkan ke detail pesanan ({url1})", R)
 H.ok(url1 == url2, "pengiriman ulang dengan kunci sama menuju pesanan YANG SAMA", R)
 H.ok(after == before + 1, f"hanya satu pesanan baru tercatat ({before} -> {after})", R)
@@ -76,10 +76,10 @@ k1 = re.search(r'name="key" value="([0-9a-f]+)"', det).group(1)
 p1 = buyer.post(f"/ConsumerOrders/Pay", {"id": order_id, "key": k1, "simulateFailure": "false"}, f"/ConsumerOrders/Details/{order_id}")
 p2 = buyer.post(f"/ConsumerOrders/Pay", {"id": order_id, "key": "tab-lain-" + k1, "simulateFailure": "false"}, f"/ConsumerOrders/Details/{order_id}")
 p3 = buyer.post(f"/ConsumerOrders/Pay", {"id": order_id, "key": k1, "simulateFailure": "false"}, f"/ConsumerOrders/Details/{order_id}")  # refresh/ulang
-succ = q("SELECT COUNT(*) n FROM Payments WHERE ConsumerOrderId=? AND Status='Success'", order_id)[0]["n"]
-total = q("SELECT COUNT(*) n FROM Payments WHERE ConsumerOrderId=?", order_id)[0]["n"]
-H.ok(succ == 1 and total == 1, f"tepat satu catatan pembayaran, berstatus Success (sukses={succ}, total={total})", R)
-H.ok(q("SELECT PaymentStatus s FROM ConsumerOrders WHERE Id=?", order_id)[0]["s"] == "Paid", "status pembayaran pesanan = Paid", R)
+succ = q("SELECT COUNT(*) n FROM Pembayaran WHERE IdPesananKonsumen=? AND Status='Berhasil'", order_id)[0]["n"]
+total = q("SELECT COUNT(*) n FROM Pembayaran WHERE IdPesananKonsumen=?", order_id)[0]["n"]
+H.ok(succ == 1 and total == 1, f"tepat satu catatan pembayaran, berstatus Berhasil (sukses={succ}, total={total})", R)
+H.ok(q("SELECT StatusPembayaran s FROM PesananKonsumen WHERE Id=?", order_id)[0]["s"] == "Lunas", "status pembayaran pesanan = Lunas", R)
 _, det, _, _, _ = buyer.get(f"/ConsumerOrders/Details/{order_id}")
 H.ok(len(re.findall(r"<code>PAY-\d+</code>", det)) == 1, "halaman menampilkan satu nomor referensi pembayaran", R)
 
@@ -87,13 +87,13 @@ print("== 3. Penjual memproses; penerimaan dikonfirmasi berulang tidak mengganda
 shop = new("warung@demo.test")
 for action in ["Accept", "Prepare", "MarkReady", "HandOver"]:
     shop.post("/ConsumerOrders/Act", {"id": order_id, "action": action}, f"/ConsumerOrders/Details/{order_id}")
-st = q("SELECT Status s FROM ConsumerOrders WHERE Id=?", order_id)[0]["s"]
-H.ok(st == "PickedUp", f"status setelah penjual menyerahkan = PickedUp ({st})", R)
+st = q("SELECT Status s FROM PesananKonsumen WHERE Id=?", order_id)[0]["s"]
+H.ok(st == "Diambil", f"status setelah penjual menyerahkan = Diambil ({st})", R)
 for _ in range(3):
     buyer.post("/ConsumerOrders/Act", {"id": order_id, "action": "ConfirmReceived"}, f"/ConsumerOrders/Details/{order_id}")
-H.ok(q("SELECT Status s FROM ConsumerOrders WHERE Id=?", order_id)[0]["s"] == "Completed", "pesanan selesai", R)
-H.ok(q("SELECT COUNT(*) n FROM Sales WHERE SourceType='CONSUMER_ORDER' AND SourceId=?", order_id)[0]["n"] == 1, "penjualan (omzet) tercatat tepat SEKALI", R)
-H.ok(q("SELECT COUNT(*) n FROM ConsumerOrderEvents WHERE ConsumerOrderId=? AND Status='Completed'", order_id)[0]["n"] == 1, "event Completed hanya satu", R)
+H.ok(q("SELECT Status s FROM PesananKonsumen WHERE Id=?", order_id)[0]["s"] == "Selesai", "pesanan selesai", R)
+H.ok(q("SELECT COUNT(*) n FROM Penjualan WHERE JenisSumber='PESANAN_KONSUMEN' AND IdSumber=?", order_id)[0]["n"] == 1, "penjualan (omzet) tercatat tepat SEKALI", R)
+H.ok(q("SELECT COUNT(*) n FROM RiwayatPesananKonsumen WHERE IdPesananKonsumen=? AND Status='Selesai'", order_id)[0]["n"] == 1, "riwayat Selesai hanya satu", R)
 
 print("== 4. Dua pembeli (dua sesi) berebut stok serentak lewat HTTP")
 b1, b2 = new("pembeli@demo.test"), new("pembeli2@demo.test")
@@ -112,19 +112,19 @@ with concurrent.futures.ThreadPoolExecutor(2) as ex:
     res = list(ex.map(go, [b1, b2]))
 wins = sum(1 for r in res if "/ConsumerOrders/Details/" in r[2])
 H.ok(wins == 1, f"tepat satu dari dua permintaan serentak berhasil (stok {avail}, masing-masing minta {want}); berhasil={wins}", R)
-inv = q("SELECT i.QtyBase q, i.ReservedBase r FROM Inventories i JOIN Products p ON p.Id=i.ProductId JOIN Businesses b ON b.Id=i.BusinessId WHERE p.Name='Teh Botol 350ml' AND b.Name='Warung Maju'")[0]
+inv = q("SELECT i.JumlahSatuanDasar q, i.CadanganSatuanDasar r FROM Persediaan i JOIN Produk p ON p.Id=i.IdProduk JOIN Usaha b ON b.Id=i.IdUsaha WHERE p.Nama='Teh Botol 350ml' AND b.Nama='Warung Maju'")[0]
 H.ok(inv["q"] >= 0 and 0 <= inv["r"] <= inv["q"], f"stok tidak minus dan reservasi dalam rentang (qty={inv['q']}, ditahan={inv['r']})", R)
 
 print("== 5. Invarian stok SELURUH database (rekonsiliasi langsung di SQL)")
-bad = q("""SELECT i.Id FROM Inventories i
-           WHERE i.QtyBase < 0 OR i.ReservedBase < 0 OR i.ReservedBase > i.QtyBase
-              OR i.QtyBase <> COALESCE((SELECT SUM(QtyBaseSigned) FROM InventoryMovements m WHERE m.InventoryId=i.Id),0)
-              OR i.ReservedBase <> COALESCE((SELECT SUM(QtyBase) FROM StockReservations r WHERE r.InventoryId=i.Id AND r.Status='Active'),0)""")
+bad = q("""SELECT i.Id FROM Persediaan i
+           WHERE i.JumlahSatuanDasar < 0 OR i.CadanganSatuanDasar < 0 OR i.CadanganSatuanDasar > i.JumlahSatuanDasar
+              OR i.JumlahSatuanDasar <> COALESCE((SELECT SUM(PerubahanSatuanDasar) FROM MutasiStok m WHERE m.IdPersediaan=i.Id),0)
+              OR i.CadanganSatuanDasar <> COALESCE((SELECT SUM(JumlahSatuanDasar) FROM ReservasiStok r WHERE r.IdPersediaan=i.Id AND r.Status='Aktif'),0)""")
 H.ok(len(bad) == 0, f"tidak ada pelanggaran invarian stok/movement/reservasi ({len(bad)} pelanggaran)", R)
-badb = q("""SELECT b.Id FROM StockBatches b WHERE b.QtyRemainingBase < 0 OR b.ReservedBase < 0 OR b.ReservedBase > b.QtyRemainingBase
-            OR b.ReservedBase <> COALESCE((SELECT SUM(QtyBase) FROM StockReservations r WHERE r.BatchId=b.Id AND r.Status='Active'),0)""")
+badb = q("""SELECT b.Id FROM KelompokStok b WHERE b.SisaSatuanDasar < 0 OR b.CadanganSatuanDasar < 0 OR b.CadanganSatuanDasar > b.SisaSatuanDasar
+            OR b.CadanganSatuanDasar <> COALESCE((SELECT SUM(JumlahSatuanDasar) FROM ReservasiStok r WHERE r.IdKelompokStok=b.Id AND r.Status='Aktif'),0)""")
 H.ok(len(badb) == 0, f"tidak ada pelanggaran invarian batch ({len(badb)} pelanggaran)", R)
-dup = q("SELECT ConsumerOrderId FROM Payments WHERE Status='Success' GROUP BY ConsumerOrderId HAVING COUNT(*)>1")
+dup = q("SELECT IdPesananKonsumen FROM Pembayaran WHERE Status='Berhasil' GROUP BY IdPesananKonsumen HAVING COUNT(*)>1")
 H.ok(len(dup) == 0, "tidak ada pesanan dengan dua pembayaran sukses", R)
 
 print("== 6. Hak akses lintas peran")
@@ -155,9 +155,9 @@ attacker = new("pembeli@demo.test")
 code, _ = raw_post(attacker, "/ConsumerOrders/Pay", {"id": v_id, "key": "x", "simulateFailure": "false"})
 H.ok(code == 400, f"POST tanpa token antiforgery ditolak (HTTP {code})", R)
 attacker.post("/ConsumerOrders/Pay", {"id": v_id, "key": "peretas", "simulateFailure": "false"}, f"/ConsumerOrders/Details/{order_id}")
-H.ok(q("SELECT COUNT(*) n FROM Payments WHERE ConsumerOrderId=? AND Status='Success'", v_id)[0]["n"] == 0, "pembeli lain TIDAK dapat membayar pesanan orang lain", R)
+H.ok(q("SELECT COUNT(*) n FROM Pembayaran WHERE IdPesananKonsumen=? AND Status='Berhasil'", v_id)[0]["n"] == 0, "pembeli lain TIDAK dapat membayar pesanan orang lain", R)
 attacker.post("/ConsumerOrders/Act", {"id": v_id, "action": "BuyerCancel"}, f"/ConsumerOrders/Details/{order_id}")
-H.ok(q("SELECT Status s FROM ConsumerOrders WHERE Id=?", v_id)[0]["s"] == "Pending", "pembeli lain TIDAK dapat membatalkan pesanan orang lain", R)
+H.ok(q("SELECT Status s FROM PesananKonsumen WHERE Id=?", v_id)[0]["s"] == "Menunggu", "pembeli lain TIDAK dapat membatalkan pesanan orang lain", R)
 c, b, u, ms, _ = attacker.get(f"/ConsumerOrders/Details/{v_id}")
 H.ok(c == 404, f"pembeli lain mendapat 404 saat membuka detail pesanan orang lain (HTTP {c})", R)
 c, b, u, ms, _ = shop.get(f"/ConsumerOrders/Details/{order_id}")

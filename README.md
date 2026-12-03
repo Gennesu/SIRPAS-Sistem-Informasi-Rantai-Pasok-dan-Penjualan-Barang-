@@ -54,6 +54,8 @@ dotnet run --project src/Platform.Web
 
 Lingkungan Development otomatis memakai SQLite pada `src/Platform.Web/platform-demo-v3.db`; Anda tidak perlu memasang atau menyalakan server database. Data demo diaktifkan secara bawaan dan data lokal tetap ada saat aplikasi dijalankan ulang. Database SQLite lokal terpisah dari database hosting; data lama tidak otomatis dipindahkan.
 
+Skema versi 5 memakai nama Indonesia untuk tabel, kolom, dan kode transaksi. Misalnya, status di tabel `Pesanan` berisi `Menunggu`, `Dikirim`, atau `Selesai`. Saat pertama dijalankan pada database versi 3 atau 4, aplikasi memigrasikan data di file atau database yang sama dengan mempertahankan ID dan relasi. Untuk database hosting, cadangkan database dan hentikan seluruh instans aplikasi versi lama sebelum menjalankan versi baru. Biarkan `Demo:ResetDatabaseOnStart` bernilai `false` selama migrasi.
+
 ## Akun demo utama
 
 Semua akun demo menggunakan kata sandi **`Demo12345`** selama data demo aktif.

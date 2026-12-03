@@ -104,13 +104,13 @@ public sealed class UnitOfWorkAndConstraintTests : IDisposable
         await _w.CreateRetailProductAsync(shop, "Susu", 10, 8_000m, expiry: _w.Today.AddDays(30));
         using var s = _w.Open(_w.Admin());
 
-        var ex1 = await Assert.ThrowsAsync<SqliteException>(() => s.Db.Database.ExecuteSqlRawAsync("UPDATE Inventories SET QtyBase = -1"));
+        var ex1 = await Assert.ThrowsAsync<SqliteException>(() => s.Db.Database.ExecuteSqlRawAsync("UPDATE Persediaan SET JumlahSatuanDasar = -1"));
         Assert.Contains("CHECK", ex1.Message, StringComparison.OrdinalIgnoreCase);
-        var ex2 = await Assert.ThrowsAsync<SqliteException>(() => s.Db.Database.ExecuteSqlRawAsync("UPDATE Inventories SET ReservedBase = QtyBase + 1"));
+        var ex2 = await Assert.ThrowsAsync<SqliteException>(() => s.Db.Database.ExecuteSqlRawAsync("UPDATE Persediaan SET CadanganSatuanDasar = JumlahSatuanDasar + 1"));
         Assert.Contains("CHECK", ex2.Message, StringComparison.OrdinalIgnoreCase);
-        var ex3 = await Assert.ThrowsAsync<SqliteException>(() => s.Db.Database.ExecuteSqlRawAsync("UPDATE StockBatches SET QtyRemainingBase = -5"));
+        var ex3 = await Assert.ThrowsAsync<SqliteException>(() => s.Db.Database.ExecuteSqlRawAsync("UPDATE KelompokStok SET SisaSatuanDasar = -5"));
         Assert.Contains("CHECK", ex3.Message, StringComparison.OrdinalIgnoreCase);
-        var ex4 = await Assert.ThrowsAsync<SqliteException>(() => s.Db.Database.ExecuteSqlRawAsync("UPDATE StockBatches SET ReservedBase = QtyRemainingBase + 1"));
+        var ex4 = await Assert.ThrowsAsync<SqliteException>(() => s.Db.Database.ExecuteSqlRawAsync("UPDATE KelompokStok SET CadanganSatuanDasar = SisaSatuanDasar + 1"));
         Assert.Contains("CHECK", ex4.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(10, (await s.Db.Inventories.AsNoTracking().SingleAsync()).QtyBase);
     }

@@ -10,7 +10,7 @@ namespace Platform.Web.Data;
 /// </summary>
 public static partial class DemoDataSeeder
 {
-    private const string DemoImagesMarker = "DemoImagesV1";
+    private const string DemoImagesMarker = "GambarDemoV1";
 
     // Urutan penting: kata kunci yang lebih spesifik diperiksa lebih dulu.
     private static readonly (string Keyword, string File)[] ProductImageRules =
@@ -63,9 +63,9 @@ public static partial class DemoDataSeeder
         using var root = new ModuleServices(options, FixedBusinessContext.Anonymous(), TimeProvider.System);
 
         var schema = DbSeeder.QuoteIdentifier(root.Db, DbSeeder.SchemaTable);
-        var key = DbSeeder.QuoteIdentifier(root.Db, "Key");
-        var value = DbSeeder.QuoteIdentifier(root.Db, "Value");
-        var markerQuery = string.Concat("SELECT ", value, " AS ", value, " FROM ", schema, " WHERE ", key, " = @p0");
+        var key = DbSeeder.QuoteIdentifier(root.Db, "Kunci");
+        var value = DbSeeder.QuoteIdentifier(root.Db, "Nilai");
+        var markerQuery = string.Concat("SELECT ", value, " AS ", DbSeeder.QuoteIdentifier(root.Db, "Value"), " FROM ", schema, " WHERE ", key, " = @p0");
         var done = await root.Db.Database
             .SqlQueryRaw<string>(markerQuery, DemoImagesMarker)
             .ToListAsync();
@@ -104,7 +104,7 @@ public static partial class DemoDataSeeder
         var insertMarkerSql = string.Concat(
             "INSERT INTO ", schema, " (", key, ", ", value, ") SELECT @p0, @p1 ",
             "WHERE NOT EXISTS (SELECT 1 FROM ", schema, " WHERE ", key, " = @p0)");
-        await root.Db.Database.ExecuteSqlRawAsync(insertMarkerSql, DemoImagesMarker, "done");
+        await root.Db.Database.ExecuteSqlRawAsync(insertMarkerSql, DemoImagesMarker, "selesai");
         logger.LogInformation("Gambar demo dipasang pada {Count} produk akun demo.", filled);
     }
 }

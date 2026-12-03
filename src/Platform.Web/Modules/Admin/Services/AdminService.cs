@@ -138,7 +138,11 @@ public sealed class AdminService : IAdminService
         var prefix = actionPrefix?.Trim().ToUpperInvariant();
         if (!string.IsNullOrEmpty(prefix))
         {
-            query = query.Where(a => a.Action.StartsWith(prefix));
+            var aksi = SkemaIndonesia.Kode("AuditLogs", "Action", typeof(string))!.Terjemahan;
+            var cocok = aksi.Where(p => p.Key.StartsWith(prefix, StringComparison.Ordinal) ||
+                                        p.Value.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(p => p.Key).ToArray();
+            query = query.Where(a => cocok.Contains(a.Action) || a.Action.StartsWith(prefix));
         }
 
         var rows = await query

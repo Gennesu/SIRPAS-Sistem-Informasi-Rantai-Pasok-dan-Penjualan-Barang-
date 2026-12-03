@@ -10,7 +10,7 @@ public sealed class InventoryConfiguration : IEntityTypeConfiguration<Inventory>
     {
         // Pengaman terakhir di database: walaupun ada bug di aplikasi, stok negatif atau reservasi berlebih tidak dapat tersimpan.
         b.ToTable("Inventories", t => t.HasCheckConstraint(
-            "CK_Inventories_Qty", "\"QtyBase\" >= 0 AND \"ReservedBase\" >= 0 AND \"ReservedBase\" <= \"QtyBase\""));
+            "CK_Persediaan_Jumlah", "\"JumlahSatuanDasar\" >= 0 AND \"CadanganSatuanDasar\" >= 0 AND \"CadanganSatuanDasar\" <= \"JumlahSatuanDasar\""));
         b.HasKey(x => x.Id);
         b.Property(x => x.Version).IsConcurrencyToken();
         b.Property(x => x.AvgCostBase).HasPrecision(18, 4);
@@ -56,7 +56,7 @@ public sealed class StockBatchConfiguration : IEntityTypeConfiguration<StockBatc
     public void Configure(EntityTypeBuilder<StockBatch> b)
     {
         b.ToTable("StockBatches", t => t.HasCheckConstraint(
-            "CK_StockBatches_Qty", "\"QtyRemainingBase\" >= 0 AND \"ReservedBase\" >= 0 AND \"ReservedBase\" <= \"QtyRemainingBase\""));
+            "CK_KelompokStok_Jumlah", "\"SisaSatuanDasar\" >= 0 AND \"CadanganSatuanDasar\" >= 0 AND \"CadanganSatuanDasar\" <= \"SisaSatuanDasar\""));
         b.HasKey(x => x.Id);
         b.Property(x => x.Version).IsConcurrencyToken();
         b.Property(x => x.UnitCost).HasPrecision(18, 4);
@@ -76,7 +76,7 @@ public sealed class StockReservationConfiguration : IEntityTypeConfiguration<Sto
 {
     public void Configure(EntityTypeBuilder<StockReservation> b)
     {
-        b.ToTable("StockReservations", t => t.HasCheckConstraint("CK_StockReservations_Qty", "\"QtyBase\" > 0"));
+        b.ToTable("StockReservations", t => t.HasCheckConstraint("CK_ReservasiStok_Jumlah", "\"JumlahSatuanDasar\" > 0"));
         b.HasKey(x => x.Id);
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(12);
         b.Property(x => x.RefType).HasMaxLength(12).IsRequired();

@@ -29,6 +29,26 @@ public sealed class DatabaseLifecycleTests : IDisposable
 
     private string DbFile => Path.Combine(_dir, "app.db");
 
+    [Theory]
+    [InlineData("MariaDB")]
+    [InlineData("PostgreSQL")]
+    public void Skema_server_memakai_nama_Indonesia_dan_membatasi_pembayaran_berhasil(string provider)
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>();
+        if (provider == "MariaDB")
+            options.UseMySql("Server=localhost;Database=sirpas", new MariaDbServerVersion(new Version(10, 11)));
+        else
+            options.UseNpgsql("Host=localhost;Database=sirpas");
+        using var db = new AppDbContext(options.Options, FixedBusinessContext.Anonymous());
+        var ddl = db.Database.GenerateCreateScript();
+        Assert.Contains("IdPesananKonsumen", ddl);
+        Assert.Contains("UX_Pembayaran_SatuBerhasilPerPesanan", ddl);
+        Assert.Contains("'Berhasil'", ddl);
+        Assert.DoesNotContain("ConsumerOrderId", ddl);
+        Assert.Contains("JenisSumber", ddl);
+        Assert.DoesNotContain("SourceType", ddl);
+    }
+
     private ServiceProvider Services(bool seedDemo, bool reset)
     {
         var services = new ServiceCollection();
@@ -63,12 +83,90 @@ public sealed class DatabaseLifecycleTests : IDisposable
     {
         await InitAsync(seedDemo: false, reset: false);
 
-        Assert.Equal(5, await CountAsync("Roles"));
+        Assert.Equal(5, await CountAsync("Peran"));
         using var sp = Services(false, false);
         using var db = sp.GetRequiredService<AppDbContext>();
         Assert.Equal(DbSeeder.SchemaVersion, await DbSeeder.ReadSchemaVersionAsync(db));
-        var names = await db.Roles.Select(r => r.Name).OrderBy(n => n).ToListAsync();
-        Assert.Equal(new[] { "ADMIN", "CONSUMER", "GROSSIER", "LIVESTOCK", "RETAIL" }, names);
+        var names = await db.Roles.Select(r => r.Name).ToListAsync();
+        Assert.Equal(new[] { "ADMIN", "CONSUMER", "GROSSIER", "LIVESTOCK", "RETAIL" }, names.Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Migrasi_V3_mempertahankan_pesanan_dan_melindungi_kolom_tambahan(bool kolomTambahan)
+    {
+        await using var c = new SqliteConnection($"Data Source={DbFile}");
+        await c.OpenAsync();
+        await using var cmd = c.CreateCommand();
+        using var reader = new StreamReader(typeof(DatabaseLifecycleTests).Assembly
+            .GetManifestResourceStream("Platform.Tests.Infrastructure.SkemaV3.sql")!);
+        cmd.CommandText = await reader.ReadToEndAsync();
+        await cmd.ExecuteNonQueryAsync();
+        cmd.CommandText = """
+            INSERT INTO __PlatformSchema VALUES ('SchemaVersion','3'), ('DemoImagesV1','done');
+            INSERT INTO Orders (Id, Number, BuyerBusinessId, SellerBusinessId, BuyerName, SellerName,
+                Status, Fulfillment, Subtotal, DeliveryFee, TotalAmount, CreatedAt, UpdatedAt, Version, Note)
+            VALUES (17,'PO-17',1,2,'Warung','Agen','Delivered','Delivery',8000,1000,9000,'2026-01-01','2026-01-01',5,'Pending');
+            UPDATE sqlite_sequence SET seq=45 WHERE name='Orders';
+            """;
+        await cmd.ExecuteNonQueryAsync();
+        if (kolomTambahan)
+        {
+            cmd.CommandText = "ALTER TABLE Orders ADD COLUMN KodeKhusus TEXT DEFAULT 'ABC'";
+            await cmd.ExecuteNonQueryAsync();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => InitAsync(false, false));
+            cmd.CommandText = "SELECT KodeKhusus FROM Orders WHERE Id=17";
+            Assert.Equal("ABC", await cmd.ExecuteScalarAsync());
+            cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE name='Pesanan'";
+            Assert.Equal(0L, await cmd.ExecuteScalarAsync());
+            return;
+        }
+
+        await InitAsync(false, false);
+        await InitAsync(false, false);
+        cmd.CommandText = "SELECT Status || '/' || CaraPemenuhan || '/' || Catatan FROM Pesanan WHERE Id=17 AND Versi=5 AND JumlahTotal='9000'";
+        Assert.Equal("Dikirim/Pengiriman/Pending", await cmd.ExecuteScalarAsync());
+        cmd.CommandText = "SELECT seq FROM sqlite_sequence WHERE name='Pesanan'";
+        Assert.Equal(45L, await cmd.ExecuteScalarAsync());
+        cmd.CommandText = "SELECT Nilai FROM __SkemaAplikasi WHERE Kunci='GambarDemoV1'";
+        Assert.Equal("selesai", await cmd.ExecuteScalarAsync());
+    }
+
+    [Fact]
+    public async Task Migrasi_V4_mengganti_nama_kolom_sumber_penjualan_dan_mempertahankan_indeks_unik()
+    {
+        await InitAsync(false, false);
+        await using var c = new SqliteConnection($"Data Source={DbFile}");
+        await c.OpenAsync();
+        await using var cmd = c.CreateCommand();
+        cmd.CommandText = """
+            ALTER TABLE Penjualan RENAME COLUMN JenisSumber TO SourceType;
+            DROP INDEX IX_Penjualan_IdUsaha_JenisSumber_IdSumber;
+            CREATE UNIQUE INDEX IX_Penjualan_IdUsaha_SourceType_IdSumber ON Penjualan (IdUsaha, SourceType, IdSumber);
+            UPDATE __SkemaAplikasi SET Nilai='4' WHERE Kunci='VersiSkema';
+            INSERT INTO Penjualan (IdUsaha, Nomor, WaktuPenjualan, JumlahTotal, MetodePembayaran, Status, SourceType, IdSumber)
+            VALUES (1, 'J-01', '2026-01-01', 8000, 'TUNAI', 'Dikonfirmasi', 'PESANAN_KONSUMEN', 17);
+            """;
+        await cmd.ExecuteNonQueryAsync();
+
+        await InitAsync(false, false);
+        await InitAsync(false, false);
+        cmd.CommandText = "SELECT JenisSumber FROM Penjualan WHERE IdSumber=17";
+        Assert.Equal("PESANAN_KONSUMEN", await cmd.ExecuteScalarAsync());
+        cmd.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Penjualan') WHERE name='SourceType'";
+        Assert.Equal(0L, await cmd.ExecuteScalarAsync());
+        cmd.CommandText = """
+            INSERT INTO Penjualan (IdUsaha, Nomor, WaktuPenjualan, JumlahTotal, MetodePembayaran, Status, JenisSumber, IdSumber)
+            VALUES (1, 'J-02', '2026-01-01', 8000, 'TUNAI', 'Dikonfirmasi', 'PESANAN_KONSUMEN', 17)
+            """;
+        var duplikat = await Assert.ThrowsAsync<SqliteException>(() => cmd.ExecuteNonQueryAsync());
+        Assert.Equal(2067, duplikat.SqliteExtendedErrorCode);
+
+        using var sp = Services(false, false);
+        using var db = sp.GetRequiredService<AppDbContext>();
+        Assert.Equal(DbSeeder.SchemaVersion, await DbSeeder.ReadSchemaVersionAsync(db));
+        Assert.Equal("CONSUMER_ORDER", await db.Sales.IgnoreQueryFilters().Select(s => s.SourceType).SingleAsync());
     }
 
     [Fact]
@@ -76,11 +174,11 @@ public sealed class DatabaseLifecycleTests : IDisposable
     {
         await InitAsync(seedDemo: true, reset: false); // pertama: V2 + V3 dummy
 
-        var users = await CountAsync("Users");
-        var businesses = await CountAsync("Businesses");
-        var products = await CountAsync("Products");
-        var orders = await CountAsync("Orders");
-        var consumers = await CountAsync("ConsumerProfiles");
+        var users = await CountAsync("Pengguna");
+        var businesses = await CountAsync("Usaha");
+        var products = await CountAsync("Produk");
+        var orders = await CountAsync("Pesanan");
+        var consumers = await CountAsync("ProfilKonsumen");
         Assert.True(users >= 12, $"akun demo V2+V3 (ditemukan {users})");
         Assert.Equal(2, consumers);
 
@@ -98,15 +196,15 @@ public sealed class DatabaseLifecycleTests : IDisposable
             await InitAsync(seedDemo: true, reset: false); // restart normal berulang kali
         }
 
-        Assert.Equal(users, await CountAsync("Users"));
-        Assert.Equal(businesses, await CountAsync("Businesses"));
-        Assert.Equal(products, await CountAsync("Products"));
-        Assert.Equal(orders, await CountAsync("Orders"));
-        Assert.Equal(consumers, await CountAsync("ConsumerProfiles"));
+        Assert.Equal(users, await CountAsync("Pengguna"));
+        Assert.Equal(businesses, await CountAsync("Usaha"));
+        Assert.Equal(products, await CountAsync("Produk"));
+        Assert.Equal(orders, await CountAsync("Pesanan"));
+        Assert.Equal(consumers, await CountAsync("ProfilKonsumen"));
         await using var c = new SqliteConnection($"Data Source={DbFile};Mode=ReadOnly");
         await c.OpenAsync();
         await using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(*) FROM Categories WHERE Name='Kategori Buatan Pengguna'";
+        cmd.CommandText = "SELECT COUNT(*) FROM Kategori WHERE Nama='Kategori Buatan Pengguna'";
         Assert.Equal(1L, (long)(await cmd.ExecuteScalarAsync())!); // data pengguna tetap ada setelah restart
     }
 
@@ -127,7 +225,7 @@ public sealed class DatabaseLifecycleTests : IDisposable
         {
             await c1.OpenAsync();
             await using var cmd = c1.CreateCommand();
-            cmd.CommandText = "SELECT COUNT(*) FROM Categories WHERE Name='Data Penting'";
+            cmd.CommandText = "SELECT COUNT(*) FROM Kategori WHERE Nama='Data Penting'";
             Assert.Equal(1L, (long)(await cmd.ExecuteScalarAsync())!);
         }
 
@@ -137,7 +235,7 @@ public sealed class DatabaseLifecycleTests : IDisposable
         await using var c2 = new SqliteConnection($"Data Source={DbFile};Mode=ReadOnly");
         await c2.OpenAsync();
         await using var cmd2 = c2.CreateCommand();
-        cmd2.CommandText = "SELECT COUNT(*) FROM Categories WHERE Name='Data Penting'";
+        cmd2.CommandText = "SELECT COUNT(*) FROM Kategori WHERE Nama='Data Penting'";
         Assert.Equal(0L, (long)(await cmd2.ExecuteScalarAsync())!);
         Assert.Single(Directory.GetFiles(_dir, "*.bak-*")); // cadangan sebelum menghapus
     }
@@ -156,11 +254,11 @@ public sealed class DatabaseLifecycleTests : IDisposable
         }
 
         SqliteConnection.ClearAllPools();
-        var rolesBefore = await CountAsync("Roles");
+        var rolesBefore = await CountAsync("Peran");
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => InitAsync(false, false));
         Assert.Contains("versi aplikasi yang lebih lama", ex.Message);
         Assert.Contains("platform-demo-v3.db", ex.Message);
-        Assert.Equal(rolesBefore, await CountAsync("Roles"));
+        Assert.Equal(rolesBefore, await CountAsync("Peran"));
 
         // Versi skema yang berbeda juga ditolak.
         SqliteConnection.ClearAllPools();
@@ -168,7 +266,7 @@ public sealed class DatabaseLifecycleTests : IDisposable
         {
             await c.OpenAsync();
             await using var cmd = c.CreateCommand();
-            cmd.CommandText = $"CREATE TABLE \"{DbSeeder.SchemaTable}\" (\"Key\" VARCHAR(40) NOT NULL PRIMARY KEY, \"Value\" VARCHAR(200) NOT NULL); INSERT INTO \"{DbSeeder.SchemaTable}\" VALUES ('SchemaVersion','2')";
+            cmd.CommandText = $"CREATE TABLE \"{DbSeeder.SchemaTable}\" (\"Kunci\" VARCHAR(40) NOT NULL PRIMARY KEY, \"Nilai\" VARCHAR(200) NOT NULL); INSERT INTO \"{DbSeeder.SchemaTable}\" VALUES ('VersiSkema','2')";
             await cmd.ExecuteNonQueryAsync();
         }
 

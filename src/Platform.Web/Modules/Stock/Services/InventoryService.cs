@@ -551,7 +551,8 @@ public sealed class InventoryService : IInventoryService
             return;
         }
 
-        var source = refType is null ? "Manual" : (refId is null ? refType : $"{refType} #{refId}");
+        var jenis = refType is null ? "Manual" : SkemaIndonesia.ReferensiStok.Simpan(refType);
+        var source = refId is null || refType is null ? jenis : $"{jenis} #{refId}";
         foreach (var group in portions.GroupBy(p => p.ExpiryDate))
         {
             var qty = group.Sum(p => p.QtyBase);
